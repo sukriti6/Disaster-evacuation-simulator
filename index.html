@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Disaster Evacuation Dynamics Simulator</title>
+    <!-- Load Tailwind CSS and Inter Font -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Apply Inter font globally */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Define the canvas container size */
+        #simulatorCanvas {
+            border: 4px solid #374151; /* Thicker border */
+            border-radius: 8px; /* Rounded corners for professional look */
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5); /* Deep shadow */
+            max-width: 100%;
+            height: auto;
+            display: block;
+            margin: 0 auto;
+            background-color: #F8F8F8; /* Ensure grid background is visible */
+        }
+
+        /* Custom Colors for Enhanced Visualization */
+        .color-map {
+            /* Text colors for key status metrics */
+            --color-time: #FBBF24;   
+            --color-total: #E5E7EB;  
+            --color-evacuated: #10B981; 
+            --color-trapped: #EF4444;   
+
+            /* Simulation Element Colors */
+            --sim-wall: #1F2937;    
+            --sim-fire: #FF5733;    
+            --sim-exit: #4CAF50;    
+            --sim-path: #A78BFA;
+            --sim-person-active: #2563EB; 
+            --sim-person-safe: #4CAF50;    
+            --sim-person-trapped: #CC0000; 
+            --sim-grid-background: #F8F8F8; 
+            --sim-grid-lines: #D1D5DB;    
+        }
+
+        /* Animation for Alert */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .alert-pulse {
+            animation: pulse 1s infinite;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 p-6 color-map">
+    <div id="loadingScreen" class="fixed inset-0 bg-gray-900 bg-opacity-90 flex items-center justify-center z-50">
+        <div class="text-center">
+            <div class="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-indigo-500 mb-4"></div>
+            <p class="text-white text-lg font-medium">Preparing environment...</p>
+        </div>
+    </div>
+
+    <div class="max-w-6xl mx-auto">
+        <header class="text-center mb-6">
+            <h1 class="text-4xl font-extrabold text-indigo-400">
+                Disaster Evacuation Dynamics Simulator
+            </h1>
+            <p class="text-gray-400 mt-2">Modeling agent movement, obstacles, and fire spread in emergency scenarios.</p>
+            <div class="mt-2 text-sm text-gray-500">
+                User ID: <span id="userIdDisplay" class="font-mono text-xs text-yellow-500 bg-gray-800 px-2 py-0.5 rounded-full">loading...</span>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left Column: Simulation Controls & Canvas -->
+            <div class="lg:col-span-2">
+                <!-- Simulation Alert -->
+                <div id="alertBox" class="bg-yellow-800 text-yellow-100 p-3 rounded-xl mb-4 hidden font-semibold flex items-center justify-center alert-pulse">
+                    <svg class="w-5 h-5 mr-2" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path></svg>
+                    FIRE ALERT! IMMEDIATELY SEEK NEAREST EXIT.
+                </div>
+
+                <!-- Controls and Status Panel -->
+                <div class="bg-gray-800 p-6 rounded-xl shadow-2xl mb-6">
+                    <!-- Parameters Row -->
+                    <div class="flex flex-wrap items-end justify-between gap-4 mb-6 pb-4 border-b border-gray-700">
+                        <!-- Agent Count -->
+                        <div class="flex flex-col space-y-1">
+                            <label for="numPeople" class="font-medium text-sm text-gray-400">Initial Agents (1-80):</label>
+                            <input type="number" id="numPeople" value="30" min="1" max="80"
+                                   class="bg-gray-700 text-white p-2 rounded-lg w-24 border border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-300 transition"
+                                   placeholder="30">
+                        </div>
+
+                        <!-- Sim Speed -->
+                        <div class="flex flex-col space-y-1">
+                            <label for="simSpeed" class="font-medium text-sm text-gray-400">Tick Speed (ms):</label>
+                            <input type="number" id="simSpeed" value="300" min="50" max="1000" step="50" 
+                                   class="bg-gray-700 text-white p-2 rounded-lg w-24 border border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-300 transition"
+                                   placeholder="300">
+                        </div>
+
+                        <!-- Fire Spread Rate -->
+                        <div class="flex flex-col space-y-1">
+                            <label for="fireSpreadRate" class="font-medium text-sm text-gray-400">Fire Spread Ticks (1=Fast):</label>
+                            <input type="number" id="fireSpreadRate" value="5" min="1" max="10" 
+                                   class="bg-gray-700 text-white p-2 rounded-lg w-28 border border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-300 transition"
+                                   placeholder="5">
+                        </div>
+
+                         <!-- Path Visualization Toggle -->
+                        <div class="flex flex-col space-y-1">
+                            <label class="font-medium text-sm text-gray-400">Visualization:</label>
+                            <button id="togglePathViz" class="bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-lg transition duration-200 shadow-lg text-sm">
+                                Show Agent Paths
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Action and Status Row -->
+                    <div class="flex flex-wrap items-center justify-between gap-6">
+                        <div class="flex space-x-4">
+                            <button id="startButton" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-6 rounded-lg transition duration-200 transform hover:scale-[1.02] shadow-xl disabled:bg-gray-500 disabled:cursor-not-allowed">
+                                Start Simulation
+                            </button>
+                            <button id="resetButton" class="bg-red-700 hover:bg-red-600 text-white font-bold py-3 px-6 rounded-lg transition duration-200 transform hover:scale-[1.02] shadow-xl disabled:bg-gray-500 disabled:cursor-not-allowed" disabled>
+                                Reset
+                            </button>
+                        </div>
+
+                        <!-- Status Display Grid -->
+                        <div id="statusPanel" class="grid grid-cols-3 gap-4 text-center flex-grow">
+                             <!-- Total Agents Display -->
+                            <div class="p-3 bg-gray-700 rounded-lg">
+                                <div class="font-bold text-sm text-gray-400">Total Agents</div> 
+                                <div id="totalPeopleDisplay" class="text-xl font-extrabold mt-1">30</div>
+                            </div>
+                            <div class="p-3 bg-gray-700 rounded-lg">
+                                <div class="font-bold text-sm text-yellow-300">Time Step</div> 
+                                <div id="tickCountDisplay" class="text-xl font-extrabold mt-1">0</div>
+                            </div>
+                            <div class="p-3 bg-gray-700 rounded-lg">
+                                <div class="font-bold text-sm text-green-400">Evacuated / Trapped</div> 
+                                <div class="text-xl font-extrabold mt-1">
+                                    <span id="evacuatedDisplay">0</span> / <span id="trappedDisplay" class="text-red-400">0</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Canvas -->
+                <canvas id="simulatorCanvas"></canvas>
+            </div>
+
+            <!-- Right Column: History -->
+            <div class="lg:col-span-1">
+                <div class="bg-gray-800 p-6 rounded-xl shadow-2xl h-full">
+                    <h2 class="text-xl font-bold text-indigo-400 mb-4 border-b border-gray-700 pb-2">Simulation History</h2>
+                    <div id="historyTableContainer" class="overflow-y-auto max-h-[600px] lg:max-h-[70vh]">
+                        <table class="min-w-full divide-y divide-gray-700">
+                            <thead>
+                                <tr>
+                                    <th class="px-2 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Time</th>
+                                    <th class="px-2 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Total</th>
+                                    <th class="px-2 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider text-green-400">Evac.</th>
+                                    <th class="px-2 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider text-red-400">Trapp.</th>
+                                    <th class="px-2 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider text-yellow-300">Steps</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyTableBody" class="divide-y divide-gray-800">
+                                <tr class="text-gray-500"><td colspan="5" class="py-4 text-center">Awaiting data...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Results Modal (Custom message box instead of alert) -->
+    <div id="resultsModal" class="fixed inset-0 bg-gray-900 bg-opacity-90 hidden items-center justify-center z-50 p-4 backdrop-blur-sm">
+        <div class="bg-gray-800 p-8 rounded-xl shadow-3xl max-w-md w-full text-center border-t-4 border-green-500 animate-pulse-once">
+            <h3 class="text-2xl font-bold text-green-400 mb-4">Simulation Complete!</h3>
+            <div id="modalContent" class="text-lg text-white mb-6 space-y-2"></div>
+            <button id="closeModalButton" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-lg mt-4 transition duration-200 shadow-lg">
+                Close & Review
+            </button>
+        </div>
+    </div>
+
+    <script type="module">
+        // ------------------------
+        // Client-side initialization (no Firebase client SDK)
+        // ------------------------
+        let userId = localStorage.getItem('sim_user_id');
+        if (!userId) {
+            userId = crypto.randomUUID ? crypto.randomUUID() : 'user-' + Math.random().toString(36).slice(2);
+            localStorage.setItem('sim_user_id', userId);
+        }
+        document.getElementById('userIdDisplay').textContent = userId;
+        document.getElementById('loadingScreen').classList.add('hidden');
+
+        // Global variables for simulation state (same as original)
+        const CANVAS_WIDTH = 800;
+        const CANVAS_HEIGHT = 400;
+        const GRID_WIDTH = 40; // From Java code
+        const GRID_HEIGHT = 20; // From Java code
+        const CELL_SIZE = CANVAS_WIDTH / GRID_WIDTH; 
+
+        const canvas = document.getElementById('simulatorCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = CANVAS_WIDTH;
+        canvas.height = CANVAS_HEIGHT;
+
+        // Colors for drawing 
+        const COLORS = {
+            WALL: getComputedStyle(document.body).getPropertyValue('--sim-wall').trim() || '#1F2937',
+            FIRE: getComputedStyle(document.body).getPropertyValue('--sim-fire').trim() || '#FF5733',
+            EXIT: getComputedStyle(document.body).getPropertyValue('--sim-exit').trim() || '#4CAF50',
+            PATH: getComputedStyle(document.body).getPropertyValue('--sim-path').trim() || '#A78BFA', 
+            PERSON_ACTIVE: getComputedStyle(document.body).getPropertyValue('--sim-person-active').trim() || '#2563EB',
+            PERSON_SAFE: getComputedStyle(document.body).getPropertyValue('--sim-person-safe').trim() || '#4CAF50',
+            PERSON_TRAPPED: getComputedStyle(document.body).getPropertyValue('--sim-person-trapped').trim() || '#CC0000',
+            GRID_BACKGROUND: getComputedStyle(document.body).getPropertyValue('--sim-grid-background').trim() || '#F8F8F8',
+            GRID_LINES: getComputedStyle(document.body).getPropertyValue('--sim-grid-lines').trim() || '#D1D5DB'
+        };
+
+        // UI elements
+        const startButton = document.getElementById('startButton');
+        const resetButton = document.getElementById('resetButton');
+        const numPeopleInput = document.getElementById('numPeople');
+        const simSpeedInput = document.getElementById('simSpeed');
+        const fireSpreadRateInput = document.getElementById('fireSpreadRate');
+        const togglePathVizButton = document.getElementById('togglePathViz');
+        const totalPeopleDisplay = document.getElementById('totalPeopleDisplay'); 
+
+        let people = [];
+        let exits = [];
+        let walls = [];
+        let fire = [];
+        let tickCount = 0;
+        let timer = null;
+        let isRunning = false;
+        let showPathVisualization = false;
+
+        // --- UTILITY CLASSES FOR A* ---
+        class Point {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+            }
+            equals(other) {
+                return this.x === other.x && this.y === other.y;
+            }
+        }
+
+        class Node {
+            constructor(point, g, h, parent) {
+                this.point = point;
+                this.g = g; // Cost from start
+                this.h = h; // Heuristic (estimated cost to end)
+                this.f = g + h; // Total cost
+                this.parent = parent;
+            }
+        }
+
+        class Person {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.speed = 1 + Math.floor(Math.random() * 2); 
+                this.evacuated = false;
+                this.trapped = false;
+                this.path = []; // Stores the calculated A* path as an array of Points
+            }
+
+            // A* Pathfinding implementation
+            findPath(exits, walls, fire) {
+                // Find nearest exit
+                let nearestExit = null;
+                let minDist = Infinity;
+                exits.forEach(e => {
+                    const dist = Math.abs(e.x - this.x) + Math.abs(e.y - this.y); 
+                    if (dist < minDist) {
+                        minDist = dist;
+                        nearestExit = e;
+                    }
+                });
+
+                if (!nearestExit) return [];
+
+                const start = new Point(this.x, this.y);
+                const end = nearestExit;
+
+                const openSet = [new Node(start, 0, this.heuristic(start, end), null)];
+                const closedSet = new Set(); 
+                const nodeMap = new Map(); // Store nodes by "x,y" string key
+
+                nodeMap.set(`${start.x},${start.y}`, openSet[0]);
+
+                while (openSet.length > 0) {
+                    // Sort openSet by F score (lowest first)
+                    openSet.sort((a, b) => a.f - b.f);
+                    let current = openSet.shift(); // Get node with lowest F score
+
+                    if (current.point.equals(end)) {
+                        // Reconstruct path
+                        const path = [];
+                        let temp = current;
+                        while (temp) {
+                            path.push(temp.point);
+                            temp = temp.parent;
+                        }
+                        return path.reverse().slice(1); // Remove current location
+                    }
+
+                    closedSet.add(`${current.point.x},${current.point.y}`);
+
+                    // Neighbors (only cardinal directions as per Java logic)
+                    const neighbors = [
+                        { dx: 1, dy: 0 }, { dx: -1, dy: 0 },
+                        { dx: 0, dy: 1 }, { dx: 0, dy: -1 }
+                    ];
+
+                    for (const { dx, dy } of neighbors) {
+                        const neighborPoint = new Point(current.point.x + dx, current.point.y + dy);
+                        const key = `${neighborPoint.x},${neighborPoint.y}`;
+
+                        if (neighborPoint.x < 0 || neighborPoint.x >= GRID_WIDTH ||
+                            neighborPoint.y < 0 || neighborPoint.y >= GRID_HEIGHT) continue;
+
+                        // Check if blocked by wall or fire
+                        // Agents avoid fire locations to prevent immediate trapping, hence using fire array as obstacle
+                        if (walls[neighborPoint.x][neighborPoint.y] || fire[neighborPoint.x][neighborPoint.y]) continue;
+
+                        if (closedSet.has(key)) continue;
+
+                        const tentativeG = current.g + 1; // All steps cost 1
+
+                        let neighborNode = nodeMap.get(key);
+
+                        if (!neighborNode) {
+                            neighborNode = new Node(neighborPoint, tentativeG, this.heuristic(neighborPoint, end), current);
+                            openSet.push(neighborNode);
+                            nodeMap.set(key, neighborNode);
+                        } else if (tentativeG < neighborNode.g) {
+                            neighborNode.g = tentativeG;
+                            neighborNode.f = tentativeG + neighborNode.h;
+                            neighborNode.parent = current;
+                        }
+                    }
+                }
+                return []; // No path found
+            }
+
+            // Heuristic function (Manhattan distance)
+            heuristic(p1, p2) {
+                return Math.abs(p1.x - p2.x) + Math.abs(p1.y - p2.y);
+            }
+
+            move(walls, fire) {
+                if (this.evacuated || this.trapped) return;
+
+                // If path is empty (needs pathfinding, or previous path was blocked)
+                if (this.path.length === 0) {
+                    this.path = this.findPath(exits, walls, fire);
+                }
+
+                // Attempt to move up to 'speed' steps following the calculated path
+                for (let s = 0; s < this.speed; s++) {
+                    if (this.path.length === 0) break; // Path exhausted or not found
+
+                    const nextStep = this.path[0];
+
+                    // Dynamic block check: If the next step is now blocked by newly spread fire
+                    if (fire[nextStep.x][nextStep.y]) {
+                        // Path is dynamically blocked, clear it to force recalculation next tick
+                        this.path = []; 
+                        break; 
+                    }
+
+                    this.x = nextStep.x;
+                    this.y = nextStep.y;
+                    this.path.shift(); // Move to the next point
+
+                    // Check if evacuated
+                    if (exits.some(e => e.equals(new Point(this.x, this.y)))) {
+                        this.evacuated = true;
+                        this.path = [];
+                        break;
+                    }
+                }
+
+                // Check if fire caught the person at the *end* of the movement
+                if (fire[this.x][this.y]) {
+                    this.trapped = true;
+                    this.path = [];
+                }
+            }
+        }
+
+        // --- SIMULATOR LOGIC ---
+
+        function initializeSimulation() {
+            // Reset state
+            people = [];
+            exits = [];
+            walls = Array.from({ length: GRID_WIDTH }, () => Array(GRID_HEIGHT).fill(false));
+            fire = Array.from({ length: GRID_WIDTH }, () => Array(GRID_HEIGHT).fill(false));
+            tickCount = 0;
+
+            const numPeople = parseInt(numPeopleInput.value);
+            totalPeopleDisplay.textContent = numPeople;
+
+            // 1. Place people (randomly on the left half)
+            for (let i = 0; i < numPeople; i++) {
+                let x, y;
+                do {
+                    x = Math.floor(Math.random() * (GRID_WIDTH / 2));
+                    y = Math.floor(Math.random() * GRID_HEIGHT);
+                } while (walls[x][y] || fire[x][y]); // Ensure starting position is safe
+                people.push(new Person(x, y));
+            }
+
+            // 2. Add exits (as defined in Java code)
+            exits.push(new Point(GRID_WIDTH - 1, Math.floor(GRID_HEIGHT / 2))); // right (39, 10)
+            exits.push(new Point(Math.floor(GRID_WIDTH / 2), 0));           // top (20, 0)
+            exits.push(new Point(Math.floor(GRID_WIDTH / 2), GRID_HEIGHT - 1)); // bottom (20, 19)
+
+            // 3. Add walls (Obstacle: horizontal bar, as shown in the image)
+            for (let i = 10; i < 30; i++) {
+                walls[i][10] = true;
+            }
+
+            // 4. Start fire (bottom-left corner)
+            // Note: The Java code sets fire[5][15] = true. This means column 5, row 15.
+            fire[5][15] = true;
+
+            // Initial draw
+            drawSimulation();
+            // Update history display immediately
+            fetchHistoryAndPopulate();
+        }
+
+        function spreadFire() {
+            // Only spread fire if the fire spread interval is met
+            const fireRate = parseInt(fireSpreadRateInput.value);
+            if (tickCount % fireRate !== 0) return;
+
+            const newFire = Array.from({ length: GRID_WIDTH }, (v, i) => Array.from(fire[i]));
+
+            for (let i = 0; i < GRID_WIDTH; i++) {
+                for (let j = 0; j < GRID_HEIGHT; j++) {
+                    if (fire[i][j]) {
+                        // Check 4 neighbors (up, down, left, right) for spread
+                        const neighbors = [
+                            { dx: 1, dy: 0 }, { dx: -1, dy: 0 },
+                            { dx: 0, dy: 1 }, { dx: 0, dy: -1 }
+                        ];
+
+                        neighbors.forEach(n => {
+                            const nx = i + n.dx;
+                            const ny = j + n.dy;
+
+                            if (nx >= 0 && nx < GRID_WIDTH &&
+                                ny >= 0 && ny < GRID_HEIGHT &&
+                                !walls[nx][ny]) 
+                            {
+                                // Fire spreads to non-walled neighbors
+                                newFire[nx][ny] = true;
+                            }
+                        });
+                    }
+                }
+            }
+            fire = newFire;
+        }
+
+        function allFinished() {
+            return people.every(p => p.evacuated || p.trapped);
+        }
+
+        async function saveResults(total, evacuatedCount, trappedCount, timeSteps, currentSimSpeed, currentFireRate) {
+            try {
+                await fetch('/api/saveResult', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        userId,
+                        total,
+                        evacuated: evacuatedCount,
+                        trapped: trappedCount,
+                        timeSteps,
+                        simSpeed: currentSimSpeed,
+                        fireRate: currentFireRate
+                    })
+                });
+            } catch (e) {
+                console.error('Error saving results to server:', e);
+            }
+        }
+
+        async function fetchHistoryAndPopulate() {
+            try {
+                const res = await fetch(`/api/getHistory?userId=${userId}`);
+                if (!res.ok) throw new Error('History fetch failed');
+                const history = await res.json();
+                const historyBody = document.getElementById('historyTableBody');
+                historyBody.innerHTML = '';
+                if (!history || history.length === 0) {
+                    historyBody.innerHTML = '<tr class="text-gray-500"><td colspan="5" class="py-4 text-center">No simulation history found.</td></tr>';
+                    return;
+                }
+                history.forEach((entry) => {
+                    const date = entry.timestamp ? new Date(entry.timestamp._seconds ? entry.timestamp._seconds * 1000 : entry.timestamp).toLocaleString() : 'Saved';
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-700 transition duration-150';
+                    row.innerHTML = `
+                        <td class="px-2 py-2 whitespace-nowrap text-xs text-gray-300">${date}</td>
+                        <td class="px-2 py-2 whitespace-nowrap text-sm text-white">${entry.total ?? ''}</td>
+                        <td class="px-2 py-2 whitespace-nowrap text-sm text-green-400 font-bold">${entry.evacuated ?? ''}</td>
+                        <td class="px-2 py-2 whitespace-nowrap text-sm text-red-400 font-bold">${entry.trapped ?? ''}</td>
+                        <td class="px-2 py-2 whitespace-nowrap text-sm text-yellow-300">${entry.timeSteps ?? ''}</td>
+                    `;
+                    historyBody.appendChild(row);
+                });
+            } catch (e) {
+                console.error('Error fetching history:', e);
+                document.getElementById('historyTableBody').innerHTML = '<tr class="text-gray-500"><td colspan="5" class="py-4 text-center">Unable to load history.</td></tr>';
+            }
+        }
+
+        function showResults() {
+            let evacuatedCount = 0;
+            let trappedCount = 0;
+            people.forEach(p => {
+                if (p.evacuated) evacuatedCount++;
+                if (p.trapped) trappedCount++;
+            });
+
+            const total = people.length;
+            const currentSimSpeed = parseInt(simSpeedInput.value);
+            const currentFireRate = parseInt(fireSpreadRateInput.value);
+
+            // 1. Save results to server
+            saveResults(total, evacuatedCount, trappedCount, tickCount, currentSimSpeed, currentFireRate);
+
+            // 2. Hide alert
+            document.getElementById('alertBox').classList.add('hidden');
+
+            // 3. Display results in modal
+            const content = `
+                <div class="flex justify-between font-medium"><span>Total Agents:</span> <span>${total}</span></div>
+                <div class="flex justify-between text-green-400 font-bold"><span>Evacuated:</span> <span>${evacuatedCount}</span></div>
+                <div class="flex justify-between text-red-400 font-bold"><span>Trapped:</span> <span>${trappedCount}</span></div>
+                <div class="flex justify-between text-yellow-300"><span>Time Steps:</span> <span>${tickCount}</span></div>
+            `;
+
+            document.getElementById('modalContent').innerHTML = content;
+            document.getElementById('resultsModal').classList.remove('hidden');
+            document.getElementById('resultsModal').classList.add('flex');
+            startButton.textContent = "Simulation Ended";
+            startButton.disabled = true; // Disabled until reset
+            resetButton.disabled = false;
+            // refresh history
+            fetchHistoryAndPopulate();
+        }
+
+        function tick() {
+            if (!isRunning) return;
+
+            tickCount++;
+
+            // 1. Spread Fire
+            spreadFire();
+
+            // 2. Move people and update status (using A* path)
+            people.forEach(p => {
+                p.move(walls, fire);
+            });
+
+            // 3. Update status displays
+            updateStatusDisplays();
+
+            // 4. Redraw
+            drawSimulation();
+
+            // 5. Check stop condition
+            if (allFinished()) {
+                clearInterval(timer);
+                isRunning = false;
+                showResults();
+            }
+        }
+
+        function updateStatusDisplays() {
+            let evacuatedCount = 0;
+            let trappedCount = 0;
+            people.forEach(p => {
+                if (p.evacuated) evacuatedCount++;
+                if (p.trapped) trappedCount++;
+            });
+
+            document.getElementById('tickCountDisplay').textContent = tickCount;
+            document.getElementById('evacuatedDisplay').textContent = evacuatedCount;
+            document.getElementById('trappedDisplay').textContent = trappedCount;
+        }
+
+        // --- DRAWING LOGIC (Canvas) ---
+
+        function drawSimulation() {
+            // 1. Draw Background Grid
+            ctx.fillStyle = COLORS.GRID_BACKGROUND;
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            ctx.strokeStyle = COLORS.GRID_LINES;
+            ctx.lineWidth = 0.5;
+            for (let i = 0; i <= GRID_WIDTH; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * CELL_SIZE, 0);
+                ctx.lineTo(i * CELL_SIZE, CANVAS_HEIGHT);
+                ctx.stroke();
+            }
+            for (let j = 0; j <= GRID_HEIGHT; j++) {
+                ctx.beginPath();
+                ctx.moveTo(0, j * CELL_SIZE);
+                ctx.lineTo(CANVAS_WIDTH, j * CELL_SIZE);
+                ctx.stroke();
+            }
+
+            // 2. Draw Walls and Fire 
+            for (let i = 0; i < GRID_WIDTH; i++) {
+                for (let j = 0; j < GRID_HEIGHT; j++) {
+                    const x = i * CELL_SIZE;
+                    const y = j * CELL_SIZE;
+
+                    if (fire[i][j]) {
+                        ctx.fillStyle = COLORS.FIRE;
+                        ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+                    }
+
+                    if (walls[i][j]) {
+                        ctx.fillStyle = COLORS.WALL;
+                        ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+                    }
+                }
+            }
+
+            // 3. Draw Exits (Green Squares)
+            exits.forEach(e => {
+                ctx.fillStyle = COLORS.EXIT;
+                ctx.fillRect(e.x * CELL_SIZE, e.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+            });
+
+            // 4. Draw Paths (if visualization is enabled)
+            if (showPathVisualization) {
+                people.filter(p => !p.evacuated && !p.trapped).forEach(p => {
+                    if (p.path.length > 0) {
+                        ctx.strokeStyle = COLORS.PATH;
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+
+                        // Start line from the current position
+                        let currentX = p.x * CELL_SIZE + CELL_SIZE / 2;
+                        let currentY = p.y * CELL_SIZE + CELL_SIZE / 2;
+                        ctx.moveTo(currentX, currentY);
+
+                        // Draw path segments
+                        p.path.forEach(step => {
+                            const nextX = step.x * CELL_SIZE + CELL_SIZE / 2;
+                            const nextY = step.y * CELL_SIZE + CELL_SIZE / 2;
+                            ctx.lineTo(nextX, nextY);
+                        });
+                        ctx.stroke();
+
+                        // Draw small dots for each path step
+                        ctx.fillStyle = COLORS.PATH;
+                        p.path.forEach(step => {
+                            const dotX = step.x * CELL_SIZE + CELL_SIZE / 2;
+                            const dotY = step.y * CELL_SIZE + CELL_SIZE / 2;
+                            ctx.beginPath();
+                            ctx.arc(dotX, dotY, 2, 0, Math.PI * 2);
+                            ctx.fill();
+                        });
+                    }
+                });
+            }
+
+            // 5. Draw People (Circles)
+            people.forEach(p => {
+                let color;
+                if (p.evacuated) {
+                    color = COLORS.PERSON_SAFE;
+                } else if (p.trapped) {
+                    color = COLORS.PERSON_TRAPPED;
+                } else {
+                    color = COLORS.PERSON_ACTIVE;
+                }
+
+                ctx.fillStyle = color;
+                const centerX = p.x * CELL_SIZE + CELL_SIZE / 2;
+                const centerY = p.y * CELL_SIZE + CELL_SIZE / 2;
+                const radius = CELL_SIZE * 0.4; 
+
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // --- EVENT HANDLERS ---
+
+        function startSimulation() {
+            if (isRunning) return;
+
+            // Initialize if starting fresh or restarting after reset
+            if (tickCount === 0 || allFinished()) {
+                initializeSimulation();
+            }
+
+            // Display alert
+            document.getElementById('alertBox').classList.remove('hidden');
+
+            // Set the new interval based on user input
+            const speed = parseInt(simSpeedInput.value);
+            timer = setInterval(tick, speed); 
+
+            isRunning = true;
+            startButton.textContent = "RUNNING...";
+            startButton.disabled = true;
+            resetButton.disabled = true; 
+            numPeopleInput.disabled = true;
+            simSpeedInput.disabled = true;
+            fireSpreadRateInput.disabled = true;
+        }
+
+        function resetSimulation() {
+            clearInterval(timer);
+            isRunning = false;
+            tickCount = 0;
+
+            // Hide alert
+            document.getElementById('alertBox').classList.add('hidden');
+
+            // Reset state
+            people = [];
+            exits = [];
+            walls = [];
+            fire = [];
+
+            initializeSimulation(); 
+            updateStatusDisplays(); 
+
+            startButton.textContent = "Start Simulation";
+            startButton.disabled = false;
+            resetButton.disabled = true;
+            numPeopleInput.disabled = false;
+            simSpeedInput.disabled = false;
+            fireSpreadRateInput.disabled = false;
+
+            // Ensure visualization button text is correct
+            togglePathVizButton.textContent = showPathVisualization ? "Hide Agent Paths" : "Show Agent Paths";
+        }
+
+        function togglePathVisualization() {
+            showPathVisualization = !showPathVisualization;
+            togglePathVizButton.textContent = showPathVisualization ? "Hide Agent Paths" : "Show Agent Paths";
+            drawSimulation(); // Redraw immediately to reflect change
+        }
+
+        // Event Listeners
+        startButton.addEventListener('click', startSimulation);
+        resetButton.addEventListener('click', resetSimulation);
+        togglePathVizButton.addEventListener('click', togglePathVisualization);
+
+        document.getElementById('closeModalButton').addEventListener('click', () => {
+            document.getElementById('resultsModal').classList.add('hidden');
+            document.getElementById('resultsModal').classList.remove('flex');
+        });
+
+        // Initialize the simulation on page load
+        initializeSimulation();
+
+    </script>
+</body>
+</html>
